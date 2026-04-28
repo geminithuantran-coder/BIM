@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BIM Dashboard Pro - v17.0 (Auto-Email Trigger & UI Update)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f1f5f9; }
+        .status-pill { padding: 4px 12px; border-radius: 20px; font-size: 0.7rem; font-weight: 800; text-wrap: nowrap; text-transform: uppercase; }
+        .status-hoan-thanh { background-color: #059669; color: #ffffff; }
+        .status-dang-trien-khai { background-color: #2563eb; color: #ffffff; }
+        .status-chua-trien-khai { background-color: #64748b; color: #ffffff; }
+        .status-cham-muon { background-color: #dc2626; color: #ffffff; }
+        .status-cap-nhat { background-color: #7c3aed; color: #ffffff; }
+        
+        .row-overdue { background-color: #fef2f2 !important; border-left: 4px solid #ef4444; }
+        .row-warning { background-color: #fffbeb !important; border-left: 4px solid #f59e0b; }
+        .row-selected { background-color: #eff6ff !important; }
+        
+        .chart-container { position: relative; height: 140px; width: 100%; }
+        .modal { transition: all 0.2s ease-out; display: none; opacity: 0; align-items: center; justify-content: center; }
+        .modal.active { display: flex; opacity: 1; }
+        body.modal-active { overflow: hidden; }
+
+        .glass-nav { background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px); border-bottom: 1px solid #e2e8f0; }
+        .card { background: white; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); border: 1px solid #e2e8f0; }
+        .online-dot { height: 10px; width: 10px; border-radius: 50%; display: inline-block; }
+        
+        .checkbox-custom { width: 18px; height: 18px; cursor: pointer; accent-color: #4f46e5; border-radius: 4px; }
+        
+        #toast { visibility: hidden; min-width: 280px; background-color: #1e293b; color: #fff; text-align: center; border-radius: 12px; padding: 16px; position: fixed; z-index: 1000; left: 50%; bottom: 30px; transform: translateX(-50%); box-shadow: 0 10px 15px -3px rgba(0,0,0,0.2); font-weight: 600; }
+        #toast.show { visibility: visible; animation: fadein 0.5s, fadeout 0.5s 2.5s; }
+        @keyframes fadein { from {bottom: 0; opacity: 0;} to {bottom: 30px; opacity: 1;} }
+        @keyframes fadeout { from {bottom: 30px; opacity: 1;} to {bottom: 0; opacity: 0;} }
+
+        .btn-action { padding: 6px; border-radius: 8px; border: 1px solid #e2e8f0; transition: all 0.2s; background-color: white; }
+        .btn-action:hover { transform: scale(1.1); background-color: #f8fafc; }
+
+        .editable-title { border-bottom: 2px solid transparent; transition: all 0.2s; padding: 2px 4px; }
+        .editable-title:hover { background: rgba(99, 102, 241, 0.05); border-bottom-color: #6366f1; border-radius: 4px; cursor: text; }
+        .editable-title:focus { outline: none; background: white; border-bottom-color: #4f46e5; color: #4f46e5; }
+    </style>
+</head>
+<body class="text-slate-700">
+
+    <div id="toast">Thông báo!</div>
+
+    <nav class="glass-nav sticky top-0 z-50 px-6 py-3 flex flex-col md:flex-row justify-between items-center">
+        <div class="flex items-center space-x-3 mb-3 md:mb-0">
+            <div class="bg-indigo-600 p-2 rounded-lg text-white shadow-md">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" />
+                </svg>
+            </div>
+            <div>
+                <h1 id="main-title" contenteditable="true" onblur="saveMainTitle()" class="text-lg font-900 text-slate-900 uppercase tracking-tight leading-none editable-title">Phòng BIM Dashboard</h1>
+                <div class="flex items-center space-x-2 mt-1">
+                    <span id="sync-dot" class="online-dot bg-amber-400"></span>
+                    <span class="text-[10px] font-bold text-slate-500 uppercase tracking-widest" id="sync-status">Khởi động hệ thống...</span>
+                </div>
+            </div>
+        </div>
+        <div class="flex items-center space-x-3">
+            <div id="bulk-actions" class="hidden flex items-center bg-rose-50 border border-rose-200 rounded-lg px-3 py-1.5 space-x-3 animate-pulse">
+                <span class="text-[10px] font-bold text-rose-600 uppercase" id="selected-count">0 mục đã chọn</span>
+                <button onclick="deleteSelected()" class="bg-rose-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-rose-700 shadow-sm transition-all">Xóa đã chọn</button>
+            </div>
+            <button onclick="copyReport()" class="bg-white border border-slate-200 text-slate-700 px-4 py-2 rounded-lg font-bold text-xs flex items-center hover:bg-slate-50 transition-all">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>
+                Copy Báo cáo
+            </button>
+            <button onclick="openCreateModal()" class="bg-indigo-600 text-white px-5 py-2 rounded-lg font-bold text-sm flex items-center shadow-lg shadow-indigo-200 hover:bg-indigo-700 transition-all active:scale-95">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 mr-2" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path d="M12 4v16m8-8H4"/></svg>
+                Tạo việc mới
+            </button>
+        </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto p-6">
+        <!-- Stats Summary -->
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+            <div class="card p-4"><p class="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Tổng đầu việc</p><h3 class="text-2xl font-black text-slate-800" id="stat-total">0</h3></div>
+            <div class="card p-4 border-b-4 border-emerald-500"><p class="text-emerald-500 text-[10px] font-bold uppercase tracking-wider">Hoàn thành</p><h3 class="text-2xl font-black text-emerald-600" id="stat-percent">0%</h3></div>
+            <div class="card p-4 border-b-4 border-rose-500"><p class="text-rose-500 text-[10px] font-bold uppercase tracking-wider">Chậm muộn</p><h3 class="text-2xl font-black text-rose-600" id="stat-overdue">0</h3></div>
+            <div class="card p-4 border-b-4 border-blue-500"><p class="text-blue-500 text-[10px] font-bold uppercase tracking-wider">Đang triển khai</p><h3 class="text-2xl font-black text-blue-600" id="stat-ongoing">0</h3></div>
+            <div class="card p-4 border-b-4 border-amber-500"><p class="text-amber-500 text-[10px] font-bold uppercase tracking-wider">Sắp kết thúc</p><h3 class="text-2xl font-black text-amber-600" id="stat-warning">0</h3></div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+            <div class="card p-5"><h3 class="text-[10px] font-black text-slate-400 uppercase tracking-widest text-center mb-4 italic">Tiến độ tổng quát (%)</h3><div class="chart-container"><canvas id="statusPieChart"></canvas></div></div>
+            <div class="lg:col-span-2 card p-5"><h3 class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4 italic">Phân bổ khối lượng</h3><div class="chart-container"><canvas id="memberBarChart"></canvas></div></div>
+        </div>
+
+        <!-- Filters & Table -->
+        <div class="card overflow-hidden">
+            <div class="p-3 border-b border-slate-100 bg-slate-50">
+                <div class="grid grid-cols-1 md:grid-cols-5 gap-2">
+                    <div class="md:col-span-2">
+                        <input type="text" id="searchInput" placeholder="Tìm tên nội dung, dự án..." class="w-full px-4 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    <select id="projectFilter" class="px-3 py-2 border border-slate-200 rounded-lg text-xs font-bold bg-white shadow-sm"><option value="">📁 Tất cả Dự án</option></select>
+                    <select id="ownerFilter" class="px-3 py-2 border border-slate-200 rounded-lg text-xs font-bold bg-white shadow-sm"><option value="">👤 Nhân sự</option></select>
+                    <select id="statusFilter" class="px-3 py-2 border border-slate-200 rounded-lg text-xs font-bold bg-white text-indigo-600 shadow-sm">
+                        <option value="">📊 Trạng thái: Tất cả</option>
+                        <option value="upcoming" class="text-amber-600">🔥 Lọc: Sắp kết thúc (2 ngày)</option>
+                        <option value="Hoàn thành">Hoàn thành</option>
+                        <option value="Đang triển khai">Đang triển khai</option>
+                        <option value="Chậm muộn">Chậm muộn (Quá hạn)</option>
+                        <option value="Chưa triển khai">Chưa triển khai</option>
+                    </select>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm">
+                    <thead class="bg-slate-50 text-slate-400 uppercase text-[10px] font-black tracking-widest border-b">
+                        <tr>
+                            <th class="px-5 py-3 w-10"><input type="checkbox" id="selectAll" class="checkbox-custom" onclick="toggleSelectAll(this)"></th>
+                            <th class="px-3 py-3">STT</th>
+                            <th class="px-5 py-3">Nội dung công việc</th>
+                            <th class="px-5 py-3">Dự án</th>
+                            <th class="px-5 py-3 text-center">Tình trạng</th>
+                            <th class="px-5 py-3 text-center">Ngày bắt đầu</th>
+                            <th class="px-5 py-3 text-center font-bold">Ngày kết thúc</th>
+                            <th class="px-5 py-3 text-center">Nhắc việc / Xử lý</th>
+                        </tr>
+                    </thead>
+                    <tbody id="taskTableBody" class="divide-y divide-slate-100 bg-white">
+                        <!-- Content -->
+                    </tbody>
+                </table>
+            </div>
+            <div id="no-data" class="hidden py-16 text-center text-slate-400 italic">Không tìm thấy dữ liệu phù hợp.</div>
+        </div>
+    </main>
+
+    <!-- Modal Form -->
+    <div id="taskModal" class="modal fixed inset-0 z-[100]">
+        <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" onclick="closeModal()"></div>
+        <div class="relative bg-white rounded-xl w-full max-w-lg shadow-2xl p-8 border border-slate-200 mx-4">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-lg font-black text-slate-800" id="modalTitle">Thông tin đầu việc</h3>
+                <button onclick="closeModal()" class="text-slate-400 hover:text-rose-500 p-1.5 bg-slate-100 rounded-full transition-all">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <form id="taskForm" class="space-y-4">
+                <input type="hidden" id="editId" value="">
+                <div class="grid grid-cols-2 gap-4">
+                    <div><label class="block text-[10px] font-black text-slate-500 uppercase mb-1">Dự án</label><input type="text" id="formProject" required list="projectList" class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm"><datalist id="projectList"></datalist></div>
+                    <div><label class="block text-[10px] font-black text-slate-500 uppercase mb-1">Ngày kết thúc</label><input type="date" id="formEnd" required class="w-full px-4 py-2.5 border border-slate-200 rounded-lg text-sm"></div>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div><label class="block text-[10px] font-black text-slate-500 uppercase mb-1">Người làm (Họ tên)</label><input type="text" id="formOwner" required list="formOwnerList" class="w-full px-4 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm font-semibold"><datalist id="formOwnerList"></datalist></div>
+                    <div><label class="block text-[10px] font-black text-slate-500 uppercase mb-1">Email nhận tin</label><input type="email" id="formEmail" placeholder="example@gmail.com" class="w-full px-4 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm"></div>
+                </div>
+                <div><label class="block text-[10px] font-black text-slate-500 uppercase mb-1">Nội dung công việc</label><textarea id="formContent" required class="w-full px-4 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm font-medium" rows="2"></textarea></div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div><label class="block text-[10px] font-black text-slate-500 uppercase mb-1">Trạng thái</label><select id="formStatus" class="w-full px-4 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm font-bold text-indigo-700"><option value="Đang triển khai">Đang triển khai</option><option value="Hoàn thành">Hoàn thành</option><option value="Chưa triển khai">Chưa triển khai</option><option value="Cập nhật">Cập nhật</option></select></div>
+                    <div><label class="block text-[10px] font-black text-slate-500 uppercase mb-1">Ngày bắt đầu</label><input type="date" id="formStart" required class="w-full px-4 py-2.5 border border-slate-200 rounded-lg text-sm"></div>
+                </div>
+                <button type="submit" id="btn-submit" class="w-full bg-indigo-600 text-white font-black py-3 rounded-lg shadow-lg shadow-indigo-100 uppercase tracking-widest text-xs mt-4 hover:bg-indigo-700 transition-all active:scale-95">Xác nhận Lưu Dữ liệu & Đóng</button>
+            </form>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, onAuthStateChanged, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, updateDoc, deleteDoc, collection, onSnapshot, getDocs, writeBatch, query } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- GLOBAL VARIABLES ---
+        let isCloudMode = false;
+        let tasks = [];
+        let db, auth, appId;
+        let selectedIds = new Set();
+        let statusChart, memberChart;
+
+        async function startSystem() {
+            initCharts();
+            try {
+                if (typeof __firebase_config !== 'undefined') {
+                    const config = JSON.parse(__firebase_config);
+                    appId = typeof __app_id !== 'undefined' ? __app_id : 'default-bim';
+                    const app = initializeApp(config);
+                    auth = getAuth(app);
+                    db = getFirestore(app);
+
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else { await signInAnonymously(auth); }
+
+                    onAuthStateChanged(auth, (user) => {
+                        if (user) {
+                            isCloudMode = true;
+                            document.getElementById('sync-dot').className = 'online-dot bg-green-500 animate-pulse';
+                            document.getElementById('sync-status').innerText = "ONLINE - CLOUD SYNC ACTIVE";
+                            loadMainTitle();
+                            const taskCol = collection(db, 'artifacts', appId, 'public', 'data', 'tasks');
+                            onSnapshot(query(taskCol), (snap) => {
+                                tasks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+                                updateUI();
+                                checkUrgentTasks();
+                            });
+                        }
+                    });
+                } else { throw new Error("Local Mode"); }
+            } catch (e) {
+                isCloudMode = false;
+                document.getElementById('sync-dot').className = 'online-dot bg-blue-500';
+                document.getElementById('sync-status').innerText = "OFFLINE - LOCAL STORAGE (Ổ C)";
+                const savedTitle = localStorage.getItem('bim_dashboard_title');
+                if (savedTitle) document.getElementById('main-title').innerText = savedTitle;
+                tasks = JSON.parse(localStorage.getItem('bim_tasks_local')) || [];
+                updateUI();
+                checkUrgentTasks();
+            }
+        }
+
+        // --- TIÊU ĐỀ DỰ ÁN ---
+        window.saveMainTitle = async () => {
+            const title = document.getElementById('main-title').innerText.trim();
+            if (isCloudMode) {
+                const configDoc = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'main');
+                await setDoc(configDoc, { title }, { merge: true });
+            } else { localStorage.setItem('bim_dashboard_title', title); }
+            showToast("Đã cập nhật tiêu đề!");
+        };
+
+        async function loadMainTitle() {
+            if (!isCloudMode) return;
+            const snap = await getDocs(query(collection(db, 'artifacts', appId, 'public', 'data', 'config')));
+            const mainConfig = snap.docs.find(d => d.id === 'main');
+            if (mainConfig && mainConfig.data().title) document.getElementById('main-title').innerText = mainConfig.data().title;
+        }
+
+        // --- TRẠNG THÁI HIỆU DỤNG ---
+        function getEffectiveStatus(t) {
+            if (t.status === "Hoàn thành") return "Hoàn thành";
+            const today = new Date(); today.setHours(0,0,0,0);
+            const deadline = new Date(t.end);
+            if (!isNaN(deadline) && deadline < today) return "Chậm muộn";
+            return t.status || "Chưa triển khai";
+        }
+
+        // --- UI & RENDER ---
+        function updateUI() {
+            const search = document.getElementById('searchInput').value.toLowerCase();
+            const projectF = document.getElementById('projectFilter').value;
+            const ownerF = document.getElementById('ownerFilter').value;
+            const statusF = document.getElementById('statusFilter').value;
+
+            let filtered = tasks.filter(t => {
+                const effS = getEffectiveStatus(t);
+                const matchSearch = (t.content || "").toLowerCase().includes(search) || (t.project || "").toLowerCase().includes(search);
+                const matchP = !projectF || t.project === projectF;
+                const matchO = !ownerF || t.owner === ownerF;
+                let matchS = true;
+                if (statusF === "upcoming") { matchS = (getWarningType(t) === "warning"); }
+                else if (statusF) { matchS = (effS === statusF); }
+                return matchSearch && matchP && matchO && matchS;
+            });
+
+            filtered.sort((a, b) => new Date(a.end || "9999-12-31") - new Date(b.end || "9999-12-31"));
+
+            const total = tasks.length;
+            const done = tasks.filter(t => getEffectiveStatus(t) === "Hoàn thành").length;
+            const overdueCount = tasks.filter(t => getEffectiveStatus(t) === "Chậm muộn").length;
+            const upcomingCount = tasks.filter(t => getEffectiveStatus(t) !== "Hoàn thành" && getWarningType(t) === "warning").length;
+
+            document.getElementById('stat-total').innerText = total;
+            document.getElementById('stat-percent').innerText = total > 0 ? Math.round(done/total*100) + "%" : "0%";
+            document.getElementById('stat-overdue').innerText = overdueCount;
+            document.getElementById('stat-warning').innerText = upcomingCount;
+            document.getElementById('stat-ongoing').innerText = tasks.filter(t => getEffectiveStatus(t) === "Đang triển khai").length;
+
+            const tbody = document.getElementById('taskTableBody');
+            if (filtered.length === 0) {
+                tbody.innerHTML = ""; document.getElementById('no-data').classList.remove('hidden');
+            } else {
+                document.getElementById('no-data').classList.add('hidden');
+                tbody.innerHTML = filtered.map(t => {
+                    const wType = getWarningType(t);
+                    const effS = getEffectiveStatus(t);
+                    const isSelected = selectedIds.has(t.id.toString());
+                    const rowClass = isSelected ? "row-selected" : (effS === "Chậm muộn" ? "row-overdue" : (wType === "warning" ? "row-warning" : ""));
+                    
+                    return `
+                        <tr class="${rowClass} hover:bg-slate-50 transition-all">
+                            <td class="px-5 py-3 text-center"><input type="checkbox" class="checkbox-custom" ${isSelected ? 'checked' : ''} onclick="toggleSelect('${t.id}')"></td>
+                            <td class="px-3 py-3 font-mono text-[10px] text-slate-400 font-bold">${t.stt || "N/A"}</td>
+                            <td class="px-5 py-3">
+                                <div class="font-bold text-slate-800 leading-tight">${t.content}</div>
+                                <div class="text-[10px] text-slate-500 font-medium italic">Người làm: ${t.owner}</div>
+                                ${effS === "Chậm muộn" ? `<span class="text-[8px] text-rose-600 font-black uppercase">⌛ QUÁ HẠN</span>` : (wType === "warning" ? `<span class="text-[8px] text-amber-600 font-black uppercase">🔥 SẮP KẾT THÚC</span>` : '')}
+                            </td>
+                            <td class="px-5 py-3 text-center"><span class="bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded text-[9px] font-black uppercase border border-indigo-100">${t.project}</span></td>
+                            <td class="px-5 py-3 text-center"><span class="status-pill ${getStatusClass(effS)}">${effS}</span></td>
+                            <td class="px-5 py-3 text-[11px] text-slate-500 text-center font-semibold">${formatDate(t.start)}</td>
+                            <td class="px-5 py-3 text-[11px] font-black text-slate-900 text-center">${formatDate(t.end)}</td>
+                            <td class="px-5 py-3 text-center">
+                                <div class="flex justify-center items-center space-x-1">
+                                    <button onclick="remindEmail('${t.id}')" title="Gửi Email" class="btn-action text-blue-500"><svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z"/><path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z"/></svg></button>
+                                    <button onclick="remindZalo('${t.id}')" title="Zalo" class="btn-action text-blue-600"><svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.477 2 2 6.477 2 12c0 1.892.521 3.658 1.425 5.168L2 22l4.981-1.378C8.423 21.503 10.151 22 12 22c5.523 0 10-4.477 10-10S17.523 2 12 2zm0 18c-1.63 0-3.13-.437-4.385-1.198l-3.102.858.847-3.003C4.603 15.42 4 13.784 4 12c0-4.411 3.589-8 8-8s8 3.589 8 8-3.589 8-8 8z"/></svg></button>
+                                    <button onclick="editTask('${t.id}')" title="Sửa" class="btn-action text-slate-500"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M11 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-5M16.138 4.138a2.123 2.123 0 00-3.123 3.123l8.123 8.123h3v-3l-8.123-8.123z" stroke-width="2"/></svg></button>
+                                    <button onclick="deleteTask('${t.id}')" title="Xóa" class="btn-action text-rose-500"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" stroke-width="2"/></svg></button>
+                                </div>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+            updateBulkActionsUI(); updateFiltersDropdown(); updateCharts();
+        }
+
+        // --- EMAIL & ZALO REMINDERS ---
+        window.remindEmail = (id, auto = false) => {
+            const t = tasks.find(x => x.id.toString() === id.toString());
+            if (!t || !t.email) { if(!auto) showToast("⚠️ Chưa có Email nhân sự!"); return; }
+            const subject = encodeURIComponent(`[BIM DASHBOARD] Nhắc việc: ${t.content}`);
+            const body = encodeURIComponent(`Chào ${t.owner},\n\nNội dung: ${t.content}\nDự án: ${t.project}\nNgày kết thúc: ${formatDate(t.end)}\nTình trạng: ${getEffectiveStatus(t)}\n\nVui lòng kiểm tra và cập nhật tiến độ công việc. Trân trọng!`);
+            window.open(`mailto:${t.email}?subject=${subject}&body=${body}`, '_blank');
+            showToast("Đang mở trình soạn Email...");
+        };
+
+        window.remindZalo = (id) => {
+            const t = tasks.find(x => x.id.toString() === id.toString());
+            if (!t) return;
+            const msg = `🔔 [NHẮC VIỆC BIM]\nChào ${t.owner},\nViệc: "${t.content}"\nDự án: ${t.project}\nNgày kết thúc: ${formatDate(t.end)}\nTình trạng: ${getEffectiveStatus(t)}\nKiểm tra Dashboard giúp nhé!`;
+            copyToClipboard(msg); showToast("Đã copy nội dung Zalo!"); window.open('https://chat.zalo.me/', '_blank');
+        };
+
+        // --- BUSINESS LOGIC ---
+        window.handleFormSubmit = async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('editId').value;
+            const data = {
+                project: document.getElementById('formProject').value,
+                owner: document.getElementById('formOwner').value,
+                email: document.getElementById('formEmail').value,
+                content: document.getElementById('formContent').value,
+                status: document.getElementById('formStatus').value,
+                start: document.getElementById('formStart').value,
+                end: document.getElementById('formEnd').value
+            };
+            const today = new Date().toISOString().split('T')[0];
+            let newId = id;
+
+            if (isCloudMode) {
+                const taskCol = collection(db, 'artifacts', appId, 'public', 'data', 'tasks');
+                if (id && id !== "") { await updateDoc(doc(taskCol, id), data); }
+                else {
+                    const prefix = today.replace(/-/g, '');
+                    const count = tasks.filter(t => (t.stt || "").startsWith(prefix)).length;
+                    data.stt = `${prefix}_${String(count + 1).padStart(2, '0')}`;
+                    data.createdAt = today;
+                    const docRef = doc(taskCol, `${Date.now()}`);
+                    await setDoc(docRef, data);
+                    newId = docRef.id;
+                }
+            } else {
+                if (id && id !== "") {
+                    const idx = tasks.findIndex(t => t.id.toString() === id.toString());
+                    if (idx !== -1) tasks[idx] = { ...tasks[idx], ...data };
+                } else {
+                    const prefix = today.replace(/-/g, '');
+                    const count = tasks.filter(t => (t.stt || "").startsWith(prefix)).length;
+                    const idStr = Date.now().toString();
+                    tasks.unshift({ id: idStr, stt: `${prefix}_${String(count+1).padStart(2,'0')}`, ...data, createdAt: today });
+                    newId = idStr;
+                }
+                localStorage.setItem('bim_tasks_local', JSON.stringify(tasks));
+                updateUI();
+            }
+            closeModal();
+            showToast("Đã lưu dữ liệu!");
+            
+            // TỰ ĐỘNG KÍCH HOẠT EMAIL NẾU LÀ VIỆC MỚI HOẶC GÁN LẠI
+            if (!id && data.email) {
+                setTimeout(() => remindEmail(newId, true), 1000);
+            }
+        };
+
+        window.openCreateModal = () => {
+            document.getElementById('taskForm').reset(); document.getElementById('editId').value = "";
+            document.getElementById('modalTitle').innerText = "Tạo đầu việc mới";
+            document.getElementById('taskModal').classList.add('active'); document.body.classList.add('modal-active');
+            updateOwnerMemory();
+        };
+
+        window.closeModal = () => {
+            document.getElementById('taskModal').classList.remove('active'); document.body.classList.remove('modal-active');
+        };
+
+        window.editTask = (id) => {
+            const t = tasks.find(x => x.id.toString() === id.toString());
+            if (!t) return;
+            document.getElementById('editId').value = t.id;
+            document.getElementById('formProject').value = t.project;
+            document.getElementById('formOwner').value = t.owner;
+            document.getElementById('formEmail').value = t.email || "";
+            document.getElementById('formContent').value = t.content;
+            document.getElementById('formStatus').value = t.status;
+            document.getElementById('formStart').value = t.start || "";
+            document.getElementById('formEnd').value = t.end || "";
+            document.getElementById('modalTitle').innerText = "Sửa: " + (t.stt || "Đầu việc");
+            document.getElementById('taskModal').classList.add('active'); document.body.classList.add('modal-active');
+            updateOwnerMemory();
+        };
+
+        window.deleteTask = async (id) => {
+            if (!confirm('Xác nhận xóa đầu việc này?')) return;
+            if (isCloudMode) { await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'tasks', id)); }
+            else { tasks = tasks.filter(t => t.id.toString() !== id.toString()); localStorage.setItem('bim_tasks_local', JSON.stringify(tasks)); updateUI(); }
+        };
+
+        window.toggleSelect = (id) => {
+            const sId = id.toString();
+            if (selectedIds.has(sId)) selectedIds.delete(sId); else selectedIds.add(sId);
+            updateUI();
+        };
+
+        window.toggleSelectAll = (el) => {
+            if (el.checked) tasks.forEach(t => selectedIds.add(t.id.toString()));
+            else selectedIds.clear();
+            updateUI();
+        };
+
+        function updateBulkActionsUI() {
+            const b = document.getElementById('bulk-actions');
+            if (selectedIds.size > 0) {
+                b.classList.remove('hidden'); document.getElementById('selected-count').innerText = `${selectedIds.size} mục chọn`;
+            } else { b.classList.add('hidden'); document.getElementById('selectAll').checked = false; }
+        }
+
+        window.deleteSelected = async () => {
+            if (!confirm(`Xác nhận xóa ${selectedIds.size} đầu việc đã chọn?`)) return;
+            if (isCloudMode) {
+                const batch = writeBatch(db);
+                selectedIds.forEach(id => batch.delete(doc(db, 'artifacts', appId, 'public', 'data', 'tasks', id)));
+                await batch.commit();
+            } else {
+                tasks = tasks.filter(t => !selectedIds.has(t.id.toString()));
+                localStorage.setItem('bim_tasks_local', JSON.stringify(tasks));
+            }
+            selectedIds.clear(); updateUI(); showToast("Đã xóa hàng loạt!");
+        };
+
+        // --- HELPERS ---
+        function checkUrgentTasks() {
+            const o = tasks.filter(t => getEffectiveStatus(t) === "Chậm muộn").length;
+            const s = tasks.filter(t => getEffectiveStatus(t) !== "Hoàn thành" && getWarningType(t) === "warning").length;
+            if (o > 0 || s > 0) showToast(`⚠️ Chú ý: ${o} việc quá hạn, ${s} việc sắp kết thúc!`);
+        }
+
+        function updateOwnerMemory() {
+            const l = document.getElementById('formOwnerList');
+            const u = [...new Set(tasks.map(t => t.owner))].filter(Boolean).sort();
+            l.innerHTML = u.map(n => `<option value="${n}">`).join('');
+        }
+
+        function showToast(msg) {
+            const t = document.getElementById("toast"); t.innerText = msg; t.className = "show";
+            setTimeout(() => { t.className = t.className.replace("show", ""); }, 3000);
+        }
+
+        function copyToClipboard(text) {
+            const el = document.createElement('textarea'); el.value = text;
+            document.body.appendChild(el); el.select(); document.execCommand('copy');
+            document.body.removeChild(el);
+        }
+
+        function getWarningType(t) {
+            if (getEffectiveStatus(t) === "Hoàn thành") return "";
+            if (getEffectiveStatus(t) === "Chậm muộn") return "overdue";
+            const today = new Date(); today.setHours(0,0,0,0);
+            const d = new Date(t.end); if (isNaN(d)) return "";
+            const diff = Math.ceil((d - today) / (1000 * 60 * 60 * 24));
+            return (diff <= 2) ? "warning" : "";
+        }
+
+        function getStatusClass(s) {
+            switch(s) {
+                case "Hoàn thành": return "status-hoan-thanh";
+                case "Đang triển khai": return "status-dang-trien-khai";
+                case "Chậm muộn": return "status-cham-muon";
+                case "Cập nhật": return "status-cap-nhat";
+                default: return "status-chua-trien-khai";
+            }
+        }
+
+        function formatDate(d) {
+            if (!d) return "-";
+            const p = d.split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : d;
+        }
+
+        function updateFiltersDropdown() {
+            const p = [...new Set(tasks.map(t => t.project))].filter(Boolean).sort();
+            const o = [...new Set(tasks.map(t => t.owner))].filter(Boolean).sort();
+            const pS = document.getElementById('projectFilter'); const oS = document.getElementById('ownerFilter');
+            const pDL = document.getElementById('projectList');
+            const pV = pS.value; const oV = oS.value;
+            pS.innerHTML = '<option value="">📁 Tất cả Dự án</option>' + p.map(x => `<option value="${x}" ${x===pV?'selected':''}>${x}</option>`).join('');
+            oS.innerHTML = '<option value="">👤 Nhân sự</option>' + o.map(x => `<option value="${x}" ${x===oV?'selected':''}>${x}</option>`).join('');
+            pDL.innerHTML = p.map(x => `<option value="${x}">`).join('');
+        }
+
+        function initCharts() {
+            const c = ['#0ea5e9', '#059669', '#f43f5e', '#64748b', '#7c3aed'];
+            const o = { maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, font: { size: 8, weight: 'bold' } } } } };
+            statusChart = new Chart(document.getElementById('statusPieChart'), { type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: c, borderWidth: 2 }] }, options: { ...o, cutout: '60%' } });
+            memberChart = new Chart(document.getElementById('memberBarChart'), { type: 'bar', data: { labels: [], datasets: [{ label: 'Việc', data: [], backgroundColor: '#6366f1', borderRadius: 4, barThickness: 12 }] }, options: { ...o, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1, font: { size: 9 } } }, x: { ticks: { font: { size: 9 } } } } } });
+        }
+
+        function updateCharts() {
+            if (!statusChart || !memberChart) return;
+            const counts = { "Đang triển khai": 0, "Hoàn thành": 0, "Chậm muộn": 0, "Chưa triển khai": 0, "Cập nhật": 0 };
+            tasks.forEach(t => { const s = getEffectiveStatus(t); if (counts.hasOwnProperty(s)) counts[s]++; });
+            statusChart.data.labels = Object.keys(counts); statusChart.data.datasets[0].data = Object.values(counts); statusChart.update();
+            const mC = {}; tasks.forEach(t => mC[t.owner] = (mC[t.owner] || 0) + 1);
+            memberChart.data.labels = Object.keys(mC); memberChart.data.datasets[0].data = Object.values(mC); memberChart.update();
+        }
+
+        window.copyReport = () => {
+            const today = new Date().toLocaleDateString('vi-VN');
+            let m = `📊 BÁO CÁO PHÒNG BIM - ${today}\n✅ Xong: ${tasks.filter(t => getEffectiveStatus(t) === "Hoàn thành").length}/${tasks.length}\n⌛ Quá hạn: ${tasks.filter(t => getEffectiveStatus(t) === "Chậm muộn").length}\n----------------------------------\n`;
+            tasks.filter(t => getEffectiveStatus(t) === "Chậm muộn").slice(0,5).forEach(u => m += `- [${u.project}] ${u.content} (${u.owner})\n`);
+            copyToClipboard(m); showToast("Đã copy báo cáo tóm tắt!");
+        };
+
+        // --- LISTENERS ---
+        document.getElementById('taskForm').addEventListener('submit', window.handleFormSubmit);
+        document.getElementById('searchInput').addEventListener('input', updateUI);
+        document.getElementById('projectFilter').addEventListener('change', updateUI);
+        document.getElementById('ownerFilter').addEventListener('change', updateUI);
+        document.getElementById('statusFilter').addEventListener('change', updateUI);
+
+        startSystem();
+    </script>
+</body>
+</html>
